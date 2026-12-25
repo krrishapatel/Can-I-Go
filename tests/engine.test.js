@@ -54,3 +54,12 @@ test("broken or edited links are refused", () => {
   assert.equal(bad([1, "<b>", "2027-02-20", 3, 0, []]), null);
   assert.deepEqual(bad([1, "2027-02-01", "2027-02-20", 3, 0, [["Al", "9"], [5, "0"]]]).people, []);
 });
+
+test("a test that is only given as a week asks which day", () => {
+  const c = { name: "X", days: [], off: [], absence: { free: 99, used: 0, penalty: null, failAt: null }, drops: {}, events: [{ date: "2027-04-05", end: "2027-04-09", name: "Quiz 3", weight: 4, group: "quiz", makeup: "no" }] };
+  const t = { start: "2027-01-13", end: "2027-04-28" }, days = (a, n) => Array.from({ length: n }, (_, i) => addDays(a, i));
+  const some = costOf(c, days("2027-04-08", 4), t), all = costOf(c, days("2027-04-04", 7), t), none = costOf(c, days("2027-04-10", 3), t);
+  assert.deepEqual([some.level, some.high, some.asks], [1, 0, ["which day Quiz 3 is"]]);
+  assert.deepEqual([all.level, all.low], [2, 4]);
+  assert.equal(none.level, 0);
+});

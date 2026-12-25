@@ -15,7 +15,7 @@ Add your syllabi, say how long you want to be away, and Can I Go? checks every p
 You want a long weekend at home, or five friends want one trip. So everyone digs through their syllabi: how many absences do I get, is there a quiz that Friday, does it get dropped? Then the group chat dies because nobody can agree on a date.
 
 ## What was hard
-- **Real syllabi are messy.** The first version read room numbers and zip codes as course names, and office hours as class times. "You can miss 10% of classes" got read as losing 10 points. Trying it on 10 real syllabi from college websites is what turned these up.
+- **Real syllabi are messy.** The first version read room numbers and zip codes as course names, and office hours as class times. "You can miss 10% of classes" got read as losing 10 points. Trying it on 20 real syllabi from college websites is what turned these up.
 - **The same rule is written many ways.** "First absence is excused", "two unexcused absences" and "more than 6 absences will result in failing" all have to become numbers the calculator can use.
 - **The best dates weren't always useful.** At first it kept suggesting spring break, when everyone is already free. Now breaks are left out of the suggestions.
 - **Sharing without oversharing.** Friends need to know which dates work for you, but not why. The group link only holds the trip dates, first names, and one digit per date.

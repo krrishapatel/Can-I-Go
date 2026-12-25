@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { pdfText } from "../pdf.js";
 import { readSyllabus } from "../parse.js";
-const dir = new URL("../real-syllabi/", import.meta.url);
+const dir = new URL(`../real-syllabi/${process.argv[2] ? process.argv[2] + "/" : ""}`, import.meta.url);
 for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".pdf"))) {
   try {
     const text = await pdfText(new Uint8Array(fs.readFileSync(new URL(f, dir))));

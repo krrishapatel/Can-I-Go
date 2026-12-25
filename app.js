@@ -33,10 +33,10 @@ function courseCard(c, i, open) {
   const number = (label, key, hint, max = 99) => { const input = el("input", { type: "number", min: 0, max, step: "any", value: c.absence[key] ?? "", placeholder: hint });
     input.oninput = () => { const v = input.value === "" ? null : Math.min(max, Math.max(0, +input.value)); c.absence[key] = key === "used" ? v ?? 0 : v; changed(); }; return el("label", { textContent: label }, input); };
   const days = el("fieldset", { className: "days" }, el("legend", { textContent: "Class days" }), ...[1, 2, 3, 4, 5, 6, 0].map((d) => { const box = el("input", { type: "checkbox", checked: c.days.includes(d) }); box.onchange = () => { c.days = [0, 1, 2, 3, 4, 5, 6].filter((x) => (x === d ? box.checked : c.days.includes(x))); changed(); }; return el("label", {}, box, el("span", { textContent: DAYS[d] })); }));
-  const quotes = ["days", "absence", "penalty", "fail", "drops", "makeup"].map((k) => c.found?.[k]).filter((q, n, all) => q && all.indexOf(q) === n).map((q) => el("p", { className: "quote", textContent: q.slice(0, 240) }));
+  const quotes = ["days", "absence", "vague", "penalty", "fail", "drops", "makeup"].map((k) => c.found?.[k]).filter((q, n, all) => q && all.indexOf(q) === n).map((q) => el("p", { className: "quote", textContent: q.slice(0, 240) }));
   const list = el("div");
   const drawEvents = () => list.replaceChildren(...c.events.map((e, n) => {
-    const field = (type, key, label, extra = {}) => { const input = el("input", { type, value: e[key] ?? "", ariaLabel: label, ...extra }); input.oninput = () => { e[key] = type === "number" ? (input.value === "" ? null : Math.max(0, +input.value)) : input.value; if (key !== "date" || input.value) changed(); }; return input; };
+    const field = (type, key, label, extra = {}) => { const input = el("input", { type, value: e[key] ?? "", ariaLabel: label, ...extra }); input.oninput = () => { if (key === "date") delete e.end; e[key] = type === "number" ? (input.value === "" ? null : Math.max(0, +input.value)) : input.value; if (key !== "date" || input.value) changed(); }; return input; };
     const make = el("select", { ariaLabel: "Make-up" }, ...[["ask", "Make-up: ask"], ["yes", "Make-up: yes"], ["no", "No make-up"]].map(([v, t]) => el("option", { value: v, textContent: t, selected: e.makeup === v })));
     make.onchange = () => { e.makeup = make.value; changed(); };
     return el("div", { className: "event" }, field("date", "date", "Date"), field("text", "name", "Name", { maxLength: 60 }), field("number", "weight", "Percent of grade", { placeholder: "% of grade", min: 0, max: 100, step: "any" }), make, el("button", { type: "button", className: "plain small", textContent: "Remove", onclick: () => { c.events.splice(n, 1); drawEvents(); changed(); } }));
@@ -178,7 +178,7 @@ function emails(t) {
   if (!list.length) return;
   const r = list.find((x) => x.course === mailFor) ?? list[0];
   $("tabs").replaceChildren(...list.map((x) => { const b = el("button", { type: "button", textContent: x.course, onclick: () => { mailFor = x.course; emails(t); [...$("tabs").children].find((n) => n.textContent === x.course)?.focus(); } }); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", x === r); return b; }));
-  const tests = use(r.course).events.filter((e) => e.date >= t.start && e.date <= t.end).map((e) => `${e.name} on ${nice(e.date)}`);
+  const tests = use(r.course).events.filter((e) => !e.end && e.date >= t.start && e.date <= t.end).map((e) => `${e.name} on ${nice(e.date)}`);
   const asks = [tests.length ? `That includes ${tests.join(" and ")}. Is there a way to take it early or make it up?` : "", r.asks.some((a) => /absence/.test(a)) ? "Could you tell me how this would count toward my attendance?" : "", "Is there anything I should do before I leave so I don't fall behind?"].filter(Boolean);
   const away = `from ${nice(t.start, { weekday: "long", month: "long", day: "numeric" })} to ${nice(t.end, { weekday: "long", month: "long", day: "numeric" })}`;
   const text = `Subject: Away ${short(t.start)} to ${short(t.end)} (${r.course})\n\nHi Professor,\n\nI'm planning to be away ${away}${why ? ` for ${why}` : ""}${r.missed ? `, so I'd miss ${r.missed === 1 ? "one" : r.missed} ${r.course} class${r.missed === 1 ? "" : "es"}` : ""}. ${asks.join(" ")}\n\nThank you,\n${s.me || "[Your name]"}`;

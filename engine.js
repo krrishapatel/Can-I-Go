@@ -1,6 +1,6 @@
 // What a trip costs you, class by class. Plain arithmetic, no AI. Dates are "YYYY-MM-DD" strings.
 /**
- * @typedef {{date:string,name:string,weight:number|null,group?:string,makeup?:"yes"|"no"|"ask"}} Event  weight: percent of the final grade
+ * @typedef {{date:string,name:string,weight:number|null,end?:string,group?:string,makeup?:"yes"|"no"|"ask"}} Event  weight: percent of the final grade. end: the last day it could be, when the syllabus only gives a range
  * @typedef {{free:number|null,used:number,penalty:number|null,failAt:number|null}} Absence
  *   free: absences with no penalty (null = the syllabus doesn't say). penalty: grade points per extra one. failAt: this many absences fails the class.
  * @typedef {{name:string,days:number[],off:string[],absence:Absence,events:Event[],drops:Record<string,number>}} Course  days: 0 = Sunday
@@ -43,7 +43,9 @@ export function costOf(course, days, term) {
 
   // Dropped scores cover the most expensive missed ones first.
   const left = { ...course.drops };
-  const hit = course.events.filter((e) => days.includes(e.date)).sort((x, y) => (y.weight ?? BIG) - (x.weight ?? BIG));
+  const first = days[0], last = days.at(-1), gone = (e) => (e.end ? first <= e.date && last >= e.end : days.includes(e.date));
+  for (const e of course.events) if (e.end && !gone(e) && first <= e.end && last >= e.date) { asks.push(`which day ${e.name} is`); reasons.push(`${e.name} could be on one of those days`); }
+  const hit = course.events.filter(gone).sort((x, y) => (y.weight ?? BIG) - (x.weight ?? BIG));
   for (const e of hit) {
     if (e.group && left[e.group] > 0) { left[e.group]--; reasons.push(`${e.name} can be your dropped score`); continue; }
     if (e.makeup === "yes") { asks.push(`a make-up for ${e.name}`); reasons.push(`${e.name} has a make-up`); continue; }
