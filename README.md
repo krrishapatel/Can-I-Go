@@ -8,7 +8,8 @@ Add your syllabi, say how long you want to be away, and Can I Go? checks every p
 
 **Going with friends?** Send one link to the group chat. Each friend adds their own classes, and it finds the dates that work for everyone. The link holds first names and one color per date. It never holds classes, grades or syllabi.
 
-- **Private.** Syllabi are read in the browser. There's no server, account or upload.
+- **Reads what you have.** PDFs, scans, photos, pasted text, and the calendar file from Canvas for due dates.
+- **Private.** Everything is read in the browser. There's no server, account or upload, and it never asks for your Canvas login.
 - **Honest.** Each rule shows the sentence it came from. If a syllabus isn't clear, the app says "ask first" instead of guessing.
 
 ## Why
@@ -21,14 +22,19 @@ You want a long weekend at home, or five friends want one trip. So everyone digs
 - **Sharing without oversharing.** Friends need to know which dates work for you, but not why. The group link only holds the trip dates, first names, and one digit per date.
 
 ## What I learned
-- Made-up test files only have the problems you already thought of. Real ones have the rest.
-- It's better to say "ask first" than to guess. A wrong answer here could cost someone part of their grade.
-- The easiest way to protect private information is to never collect it. Everything runs in the browser, so there's nothing to leak.
+- **Fixing the examples you have isn't the same as fixing the problem.** I added new attendance rules until my 20 syllabi looked better, then tried 8 policies published by Penn, Notre Dame and Michigan State. The new version scored 4 out of 8, exactly the same as the old one. It had only learned the syllabi I'd already seen.
+- **Write down the right answer before you run it.** It's easy to look at an output and decide it's close enough. For the published policies, the answers came first. After fixing what they showed, the reader got 6 out of 6 on a second set it had never seen.
+- **Small wording changes break things.** Curly quotes around "free" absences, "three points" instead of "3 points", and "your grade will drop" instead of "lowers your grade" each made it miss a rule.
+- **Sometimes the right answer is no answer.** One professor gives "three free passes", but they're for skipping the reading, not the class. When a rule isn't clear, the app says "ask first", because a wrong guess could cost someone part of their grade.
+- **A deadline depends on where you are.** Canvas saves 11:59 pm on Friday as Saturday morning in UTC. Without converting it, every late-night deadline lands on the wrong day.
+- **People switch tabs.** Reading a scan froze whenever the tab was in the background, because the browser pauses drawing there. It would have looked broken to anyone who checked their phone or another tab while waiting.
+- **The mathematically best answer can be useless.** The cheapest dates to leave were always spring break. The math was right, and it helped nobody.
+- **The easiest way to protect private information is to never collect it.** Everything runs in the browser, so there's no account, server or database that could leak. It also ruled out the easy way to connect Canvas, which needs a private access token, so the app reads a calendar file instead.
 
 ## What's next
-- Import classes and due dates from Canvas
-- Read scanned syllabi, which don't work yet
-- Get better at vague attendance rules, which the reader still misses the most
+- Try it with students on their own syllabi, and see which answers they don't trust
+- Read exam dates from schedule tables that scans split across lines
+- Handle classes with different rules for lecture and recitation
 
 ## Run it
 ```bash
@@ -41,6 +47,9 @@ npm test                      # Node 22+
 - `engine.js`: the cost of each trip, and the ranking
 - `group.js`: the group link
 - `pdf.js`: PDF to text, using [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0, in `vendor/`)
+- `ocr.js`: text from scans and photos, using [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache 2.0, in `vendor/ocr/`). It only downloads when a file needs it
+- `canvas.js`: due dates and tests from a Canvas calendar file
+- `tests/published.js`: real attendance policies from university teaching centers, with the right answers
 - `samples/`: four made-up syllabi
 - `fonts/`: Overpass and B612 Mono (SIL Open Font License)
 

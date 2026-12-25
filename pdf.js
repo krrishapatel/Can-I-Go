@@ -2,7 +2,8 @@
 import * as pdfjs from "./vendor/pdf.min.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href;
 
-export async function pdfText(bytes) {
+/** Pages with no text are pictures of text. `readPage` gets a canvas and returns its text. */
+export async function pdfText(bytes, readPage = null) {
   const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise;
   const pages = [];
   for (let n = 1; n <= Math.min(doc.numPages, 40); n++) {
@@ -15,6 +16,16 @@ export async function pdfText(bytes) {
       row ? row.bits.push([x, it.str, it.width]) : rows.push({ y, bits: [[x, it.str, it.width]] });
     }
     rows.sort((a, b) => b.y - a.y);
+    if (readPage && rows.reduce((n, r) => n + r.bits.reduce((k, b) => k + b[1].length, 0), 0) < 40) {
+      const page = await doc.getPage(n), view = page.getViewport({ scale: 1 });
+      const size = page.getViewport({ scale: Math.min(3, 2200 / view.width) }); // about 250 dots per inch, enough for small print
+      const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(size.width), height: Math.round(size.height) });
+      // "print" keeps drawing when the student switches to another tab. The default pauses.
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: size, intent: "print" }).promise;
+      pages.push(await readPage(canvas, n, Math.min(doc.numPages, 40)));
+      canvas.width = canvas.height = 0; // frees the memory right away
+      continue;
+    }
     pages.push(rows.map((r) => {
       let line = "", end = null;
       for (const [x, s, w] of r.bits.sort((a, b) => a[0] - b[0])) { line += (end !== null && x - end > 1 ? " " : "") + s; end = x + w; }

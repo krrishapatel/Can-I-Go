@@ -1,6 +1,7 @@
 import { LEVELS, addDays, weekday, allTrips, pickBest, starts, breakDays, span } from "./engine.js";
 import { readSyllabus } from "./parse.js";
 import { encode, decode, merge, rankGroup } from "./group.js";
+import { isCalendar, readCanvas, addCanvas, courseKey, blankCourse } from "./canvas.js";
 
 const $ = (id) => document.getElementById(id);
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -17,6 +18,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch
 const ready = (c) => c.days.length > 0;
 function missing(c) {
   const out = [];
+  if (c.scanned) out.push("the numbers, this was a scan");
   if (c.oldYear) out.push(`dates, this is from ${c.oldYear}`);
   if (!c.days.length) out.push("class days");
   if (c.absence.free == null) out.push("absence rule");
@@ -31,7 +33,7 @@ function courseCard(c, i, open) {
   const head = () => { const n = missing(c); sum.replaceChildren(...[el("b", { textContent: c.name }), el("span", { textContent: c.days.map((d) => DAYS[d]).join(", ") || "No days yet" }), el("span", { textContent: `${c.events.length} test${c.events.length === 1 ? "" : "s"}` }), n.length ? el("span", { className: "need", textContent: "Check: " + n.join(", ") }) : null].filter(Boolean)); };
   head();
   const number = (label, key, hint, max = 99) => { const input = el("input", { type: "number", min: 0, max, step: "any", value: c.absence[key] ?? "", placeholder: hint });
-    input.oninput = () => { const v = input.value === "" ? null : Math.min(max, Math.max(0, +input.value)); c.absence[key] = key === "used" ? v ?? 0 : v; changed(); }; return el("label", { textContent: label }, input); };
+    input.oninput = () => { const v = input.value === "" ? null : Math.min(max, Math.max(0, +input.value)); c.absence[key] = key === "used" ? v ?? 0 : v; if (key === "penalty") delete c.absence.about; changed(); }; return el("label", { textContent: label }, input); };
   const days = el("fieldset", { className: "days" }, el("legend", { textContent: "Class days" }), ...[1, 2, 3, 4, 5, 6, 0].map((d) => { const box = el("input", { type: "checkbox", checked: c.days.includes(d) }); box.onchange = () => { c.days = [0, 1, 2, 3, 4, 5, 6].filter((x) => (x === d ? box.checked : c.days.includes(x))); changed(); }; return el("label", {}, box, el("span", { textContent: DAYS[d] })); }));
   const quotes = ["days", "absence", "vague", "penalty", "fail", "drops", "makeup"].map((k) => c.found?.[k]).filter((q, n, all) => q && all.indexOf(q) === n).map((q) => el("p", { className: "quote", textContent: q.slice(0, 240) }));
   const list = el("div");
@@ -42,19 +44,34 @@ function courseCard(c, i, open) {
     return el("div", { className: "event" }, field("date", "date", "Date"), field("text", "name", "Name", { maxLength: 60 }), field("number", "weight", "Percent of grade", { placeholder: "% of grade", min: 0, max: 100, step: "any" }), make, el("button", { type: "button", className: "plain small", textContent: "Remove", onclick: () => { c.events.splice(n, 1); drawEvents(); changed(); } }));
   }));
   drawEvents();
+  const dues = c.dues?.length ? el("p", { className: "quote", textContent: `From Canvas, ${c.dues.length} due date${c.dues.length === 1 ? "" : "s"}: ${c.dues.slice(0, 4).map((x) => `${x.name} (${nice(x.date, { month: "short", day: "numeric" })})`).join(", ")}${c.dues.length > 4 ? "…" : ""}` }) : null;
   return el("details", { className: "course", open }, sum, days,
     el("div", { className: "rules" }, number("Free absences", "free", "Not found"), number("Already used", "used", "0"), number("Points lost per extra one", "penalty", "Not found"), number("Absences that fail you", "failAt", "None")),
     quotes.length ? el("h3", { textContent: "What the syllabus says" }) : null, ...quotes,
-    el("h3", { textContent: "Tests and presentations" }), list,
+    dues, el("h3", { textContent: "Tests and presentations" }), list,
     el("div", { className: "row" }, el("button", { type: "button", className: "plain small", textContent: "Add a date", onclick: () => { c.events.push({ date: s.trip.from, name: "Exam", weight: null, group: "exam", makeup: "ask" }); drawEvents(); changed(); } }),
+      c.scanned ? el("button", { type: "button", className: "plain small", textContent: "Numbers look right", onclick: (e) => { delete c.scanned; e.target.remove(); changed(); } }) : "",
       el("button", { type: "button", className: "plain small", textContent: "Remove class", onclick: () => { s.courses.splice(i, 1); save(); drawCourses(); results(); } })));
 }
 const drawCourses = (openFrom = Infinity) => $("courses").replaceChildren(...s.courses.map((c, i) => courseCard(c, i, i >= openFrom && missing(c).includes("class days"))));
 
-function addText(text, label) {
-  const c = readSyllabus(text, s.term, label);
-  const at = s.courses.findIndex((x) => x.name === c.name);
+const same = (name) => s.courses.findIndex((x) => courseKey(x.name) === courseKey(name));
+function addText(text, label, scanned = false) {
+  const c = readSyllabus(text, s.term, label), at = same(c.name);
+  if (scanned) c.scanned = true;
+  if (s.courses[at]?.canvas) addCanvas(c, s.courses[at].canvas);
   at < 0 ? s.courses.push(c) : (s.courses[at] = c);
+}
+function addCalendar(text) {
+  const inTerm = (x) => x.date >= s.term.start && x.date <= addDays(s.term.end, 21);
+  const found = readCanvas(text).map((c) => ({ ...c, items: c.items.filter(inTerm) })).filter((c) => c.items.length);
+  if (!found.length) throw new Error("no dates");
+  for (const { name, items } of found) {
+    const at = same(name), c = at < 0 ? blankCourse(name) : s.courses[at];
+    c.events = c.events.filter((e) => e.from !== "Canvas"); // a newer file replaces the old one's dates
+    addCanvas(c, items);
+    if (at < 0) s.courses.push(c);
+  }
 }
 function finish(message) { save(); drawCourses(0); chosen = null; results(); $("status").textContent = message; scrollTo({ top: $("search").getBoundingClientRect().top + scrollY - 20, behavior: still ? "auto" : "smooth" }); }
 
@@ -64,16 +81,20 @@ addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("ov
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) zone.classList.remove("over"); });
 addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer.files.length) readFiles([...e.dataTransfer.files]); });
 async function readFiles(files) {
-  let ok = 0; const bad = [];
+  let ok = 0, scans = 0, calendars = 0; const bad = [];
   for (const f of files) {
     $("status").textContent = `Reading ${f.name}…`;
     try {
-      const text = /\.pdf$/i.test(f.name) ? await (await import("./pdf.js")).pdfText(new Uint8Array(await f.arrayBuffer())) : await f.text();
+      let scanned = false;
+      const scan = async (image, n = 1, of = 1) => { scanned = true; $("status").textContent = `Reading ${f.name}, a scan. Page ${n} of ${of}. This can take a few seconds a page.`; return (await import("./ocr.js")).imageText(image); };
+      const text = /\.pdf$/i.test(f.name) ? await (await import("./pdf.js")).pdfText(new Uint8Array(await f.arrayBuffer()), scan) : /^image\//.test(f.type) ? await scan(f) : await f.text();
+      if (isCalendar(text)) { addCalendar(text); calendars++; continue; }
       if (text.trim().length < 40) throw new Error("no text");
-      addText(text, f.name.replace(/\.\w+$/, "")); ok++;
+      addText(text, f.name.replace(/\.\w+$/, ""), scanned); ok++; if (scanned) scans++;
     } catch { bad.push(f.name); }
   }
-  finish((ok ? `Read ${ok} ${ok === 1 ? "syllabus" : "syllabi"}. Open a class to check what it found. ` : "") + (bad.length ? `Couldn't read ${bad.join(", ")}. If it's a scan, paste the text instead.` : ""));
+  if (scans) import("./ocr.js").then((o) => o.stop());
+  finish((calendars ? "Added your Canvas dates. Canvas doesn't say when class meets or how absences work, so add each syllabus too. " : "") + (scans ? "Scans can mix up numbers, so check them against the page. " : "") + (ok ? `Read ${ok} ${ok === 1 ? "syllabus" : "syllabi"}. Open a class to check what it found. ` : "") + (bad.length ? `Couldn't read ${bad.join(", ")}. Try pasting the text instead.` : ""));
 }
 $("paste").onclick = () => { $("pasteBox").hidden = !$("pasteBox").hidden; if (!$("pasteBox").hidden) $("pasted").focus(); };
 $("readPaste").onclick = () => { if ($("pasted").value.trim().length < 40) { $("status").textContent = "Paste the whole syllabus so there's enough to read."; return; } addText($("pasted").value, "Class"); $("pasted").value = ""; $("pasteBox").hidden = true; finish("Open the class to check what it found."); };

@@ -69,3 +69,34 @@ test("an old syllabus is flagged", () => {
   assert.equal(readSyllabus("HIST 1010 Spring 2027\nMidterm: Feb 12", term).oldYear, null);
 });
 test("odd input doesn't crash it", () => { for (const t of ["", "%%%%", "Quiz 13/45 99%", "a ".repeat(20000)]) readSyllabus(t, term); });
+
+test("attendance policies published by five universities", async () => {
+  const { POLICIES, SECOND } = await import("./published.js");
+  for (const [who, text, free, penalty, ask] of [...POLICIES, ...SECOND]) {
+    const c = readSyllabus("HIST 1010\nClass meets TTh 10:15-11:44 am\n" + text, term);
+    assert.equal(c.absence.free, free, who);
+    assert.ok([penalty].flat().includes(c.absence.penalty), `${who} ${c.absence.penalty}`);
+    if (ask) assert.ok(c.found.vague, who);
+  }
+});
+
+test("rules that depend on how often the class meets", () => {
+  const on = (days, t) => readSyllabus(`HIST 1010\nClass meets ${days} 10:15-11:14 am\n${t}`, term).absence;
+  const split = "Students may miss four (4) classes for T/Th or six (6) for M/W/F over the semester without penalty.";
+  assert.equal(on("TTh", split).free, 4);
+  assert.equal(on("MWF", split).free, 6);
+  const hours = "Students may be dropped with an F for excessive absences, defined as nine hours of absence from a course.";
+  assert.equal(on("Thursday", hours).failAt, 3);
+  assert.equal(on("TTh", hours).failAt, 6);
+  assert.equal(on("TTh", "Missing more than 20% of classes will result in failing the course.").failAt, 7);
+  assert.equal(on("MWF", "You may miss two weeks of class without penalty.").free, 6);
+});
+
+test("points for showing up are an estimate, so the app says to ask", async () => {
+  const { costOf } = await import("../engine.js");
+  const c = readSyllabus("HIST 1010\nClass meets TTh 10:15-11:44 am\nAttendance 10%\nAttendance will be taken every class.", term);
+  assert.deepEqual([c.absence.free, c.absence.penalty, c.absence.about], [0, 0.3, true]);
+  const r = costOf(c, ["2027-02-04"], term);
+  assert.equal(r.low, 0);
+  assert.ok(r.asks.includes("how absences count"));
+});

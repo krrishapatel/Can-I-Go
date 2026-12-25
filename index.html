@@ -19,11 +19,14 @@
     <h1>Leave campus without wrecking your grades.</h1>
     <p class="lead">Drop in your syllabi. We'll check every date against every class and find the days you can disappear.</p>
     <div class="row">
-      <label class="button">Add syllabi<input id="files" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain" multiple></label>
+      <label class="button">Add syllabi<input id="files" type="file" accept=".pdf,.txt,.md,.ics,application/pdf,text/plain,text/calendar,image/png,image/jpeg,image/webp" multiple></label>
       <button id="paste" type="button" class="plain">Paste text</button>
       <button id="sample" type="button" class="plain">Try sample classes</button>
     </div>
-    <p class="private">PDFs are read on your device and never uploaded.</p>
+    <p class="private">PDFs, scans and photos are read on your device and never uploaded.</p>
+    <details class="canvas"><summary>Add due dates from Canvas</summary>
+      <ol><li>In Canvas, open Calendar and click Calendar Feed at the bottom right.</li><li>Open the link it shows. It downloads a file ending in .ics.</li><li>Add that file here with Add syllabi. No Canvas login needed.</li></ol>
+    </details>
     <div id="pasteBox" hidden>
       <label for="pasted">Syllabus text</label>
       <textarea id="pasted" rows="6"></textarea>

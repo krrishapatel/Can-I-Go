@@ -57,7 +57,7 @@ function meetingDays(text) {
 
 /** @returns the course plus `found`: the sentence behind each rule */
 export function readSyllabus(text, term, fallback = "Class") {
-  const clean = text.replace(/\r/g, "").replace(/[ \t\u00a0]+/g, " ").replace(/’/g, "'");
+  const clean = text.replace(/\r/g, "").replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten) \((\d{1,2})\)/gi, "$2").replace(/[ \t\u00a0]+/g, " ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/"(free|excused|unexcused|free pass(?:es)?)"/gi, "$1");
   const lines = clean.split("\n").map((l) => l.trim()).filter(Boolean);
   const sentences = clean.replace(/([a-z,;])\n(?=[a-z(])/gi, "$1 ").replace(/\b(\d{1,2})\n(?=(unexcused )?(absences|classes)\b)/gi, "$1 ").replace(/\b(than|of|for|to|the|least|exceed|exceeding|after|first|miss)\n(?=\d)/gi, "$1 ").split(/(?<=[.!?])\s+|\n/).map((s) => s.trim()).filter(Boolean);
   const found = {};
@@ -74,23 +74,42 @@ export function readSyllabus(text, term, fallback = "Class") {
 
   // Absences
   const absence = { free: null, used: 0, penalty: null, failAt: null };
+  const perWeek = met.days.length, share = {}; // share: rules given as a part of all classes, worked out once breaks are known
   const bigTotal = /\b([2-9]\d\d|1,?\d{3}) (total )?points|total[^.\n]{0,20}\b([2-9]\d\d|1,?\d{3})\b/i.test(clean); // "10 points" isn't 10% here
   const total = bigTotal ? Math.max(...[...clean.matchAll(/\b([2-9]\d\d|1,?\d{3}) (?:total )?points|total[^.\n]{0,20}\b([2-9]\d\d|1,?\d{3})\b/gi)].map((m) => +(m[1] ?? m[2]).replace(",", ""))) : null;
   const letter = (s) => (/(third|1\/3) of a (letter )?grade|(third|1\/3) (letter )?grade|partial (letter )?grade/i.test(s) ? 3.3 : /half (a |of a )?(letter )?grade/i.test(s) ? 5 : /(full|one|a|whole) letter grade/i.test(s) ? 10 : null);
   for (const s of sentences) {
     if (/(attendance|lectures?) (is|are|will)( (be|not|not be))? (not (graded|required|mandatory|taken|recorded)|optional)|attendance will not be (graded|required|mandatory|taken|recorded)/i.test(s)) { absence.free ??= 99; found.absence ??= s; }
-    if (!/absen|\bmiss(ed|ing)?\b/i.test(s) || /\b(exam|midterm|quiz)/i.test(s)) continue;
+    if (!/absen|\bmiss(ed|ing)?\b|attend[^.]{0,20}\d{2}\s?(%|percent) of/i.test(s) || /\b(exam|midterm|quiz)/i.test(s)) continue;
     let m;
+    // "4 classes for T/Th or 6 for M/W/F": use the number that fits how often this class meets.
+    if (perWeek && (m = [...s.matchAll(new RegExp(`${N} (?:absences |classes )?(?:for|in|if)\\b[^.;,\\d]{0,30}?(M\\/?W\\/?F|T\\/?Th|M\\/?W|T\\/?R)\\b`, "gi"))]).length > 1) {
+      const fit = m.find((x) => (/F/.test(x[2]) ? 3 : 2) === perWeek);
+      if (fit) { if (/\bfail/i.test(s)) { absence.failAt ??= num(fit[1]) + (/more than|exceed/i.test(s) ? 1 : 0); found.fail ??= s; } else { absence.free ??= num(fit[1]); found.absence ??= s; } continue; }
+    }
+    // "20% of classes", "two weeks of class", "nine hours of absence"
+    const fails = /\bfail|\bF\b|withdraw|dropped/.test(s);
+    if ((m = s.match(/(\d{1,2})\s?(?:%|percent) (?:or more )?of (?:the |all |our |your |scheduled |total |class )*(?:class(?:es)?|meetings|sessions|lectures)\b/i))) {
+      const p = +m[1], kind = p >= 50 ? (/attend/i.test(s) ? (fails ? "failUnder" : "attend") : null) : fails ? "fail" : /miss|absen/i.test(s) ? "free" : null;
+      if (kind && share[kind] == null) { share[kind] = p; share[kind + "From"] = s; share[kind + "At"] = /or more|at least|\breach/i.test(s); }
+    } else if (perWeek && (m = s.match(new RegExp(`${N} weeks?(?:'s?)?(?: worth)? of (?:unexcused )?(?:class(?:es)?|absences?)`, "i")))) {
+      const n = num(m[1]) * perWeek;
+      if (fails) { absence.failAt ??= n + (/more than|exceed/i.test(s) ? 1 : 0); found.fail ??= s; } else if (/miss|allow|up to|without/i.test(s)) { absence.free ??= n; found.absence ??= s; }
+      continue;
+    } else if (perWeek && fails && (m = s.match(new RegExp(`${N} (?:(?:class|contact|clock) )?hours of (?:unexcused )?absences?`, "i")))) {
+      absence.failAt ??= Math.max(1, Math.round((num(m[1]) * perWeek) / 3)); found.fail ??= s; continue; // most classes meet 3 hours a week
+    }
     if ((m = s.match(new RegExp(`\\b(?:at|with|reach(?:ing)?) ${N} (?:unexcused )?absences`, "i"))) && /\bfail|cannot pass|can't pass|not pass/i.test(s)) { absence.failAt ??= num(m[1]); found.fail ??= s; continue; }
     if (/\b(no|zero|perfect)\b[^.]*\b(absences|attendance)\b/i.test(s) && /bonus|extra|added|reward/i.test(s)) continue; // a reward for perfect attendance, not a limit
     if ((m = s.match(new RegExp(`(?:more than|exceed(?:s|ing)?|over|after) ${N} (?:unexcused |total )?(?:absences|classes|class meetings|sessions)`, "i"))) && /\bfail|\bF\b|withdraw/.test(s)) { absence.failAt ??= num(m[1]) + 1; found.fail ??= s; }
     else if ((m = s.match(new RegExp(`${N} or more (?:unexcused )?(?:absences|classes)`, "i"))) && /\bfail|\bF\b|withdraw/.test(s)) { absence.failAt ??= num(m[1]); found.fail ??= s; }
     else if ((m = s.match(new RegExp(`(?:allowed|permitted|may (?:miss|have)|can miss|up to|first|have|get|more than|beyond|after|exceed(?:s|ing)?) (?:up to |a maximum of |the first |your )?${N} (?:\\w+ ){0,2}(?:absences?|class(?:es)?(?: meetings| sessions)?|sessions|lectures)`, "i")))) { absence.free ??= num(m[1]); found.absence ??= s; }
-    else if ((m = s.match(new RegExp(`\\b${N} (?:free|permitted|allowed|penalty-free) absences|\\b${N} absences (?:\\w+ ){0,3}(?:will be|are) (?:excused|allowed|permitted|free)`, "i")))) { absence.free ??= num(m[1] ?? m[2]); found.absence ??= s; }
+    else if ((m = s.match(new RegExp(`\\b${N} (?:free|permitted|allowed|penalty-free) (?:class )?absences|\\b${N} absences (?:\\w+ ){0,3}(?:will be|are) (?:excused|allowed|permitted|free)`, "i")))) { absence.free ??= num(m[1] ?? m[2]); found.absence ??= s; }
     else if (/first (unexcused )?absence\b.*(excused|free|no penalty|without penalty|not affect|won't affect)/i.test(s)) { absence.free ??= 1; found.absence ??= s; }
-    if (/absen/i.test(s) && /(each|every|any|per|additional|subsequent|further|beyond|after|more than)/i.test(s)) {
-      const p = (total && s.match(/(\d{1,2}(?:\.\d+)?)[\s-]?(?:points?|pts)\b/i)) || s.match(bigTotal ? /(\d{1,2}(?:\.\d+)?)\s?(?:%|percent)/i : /(\d{1,2}(?:\.\d+)?)[\s-]?(?:%|percent|points?)/i), inPoints = p && total && /(point|pts)/i.test(p[0]), pts = p ? (inPoints ? Math.round((+p[1] / total) * 1000) / 10 : +p[1]) : letter(s);
-      if (pts && pts <= 15 && absence.penalty == null && /lower|deduct|reduc|drop(s|ped)? (your|the)|penal|lose|loss|cost|subtract|minus|decreas/i.test(s) && !(p && new RegExp(`${p[1]}\\s?% of (the |all )?(sched|class|meet|total)`, "i").test(s))) {
+    if (/absen|missed/i.test(s) && /(each|every|any|per|additional|subsequent|further|beyond|after|more than)/i.test(s)) {
+      const said = s.replace(new RegExp(`\\b${N} (?=(?:full |percentage |grade )?points?\\b|percent\\b)`, "gi"), (x, n) => `${num(n)} `).replace(/\d+\s?(?:%|percent) of (?!(?:your|the) (?:final|course|overall|total) grade)/gi, "").replace(/\b(?:below|above|under|over|than) (?:the )?\d+\s?(?:%|percent)/gi, "");
+      const p = (total && said.match(/(\d{1,2}(?:\.\d+)?)[\s-]?(?:points?|pts)\b/i)) || said.match(bigTotal ? /(\d{1,2}(?:\.\d+)?)\s?(?:%|percent)/i : /(\d{1,2}(?:\.\d+)?)[\s-]?(?:%|percent|points?)/i), inPoints = p && total && /(point|pts)/i.test(p[0]), pts = p ? (inPoints ? Math.round((+p[1] / total) * 1000) / 10 : +p[1]) : letter(s);
+      if (pts && pts <= 15 && absence.penalty == null && /lower|deduct|reduc|drop(s|ped)? (your|the)|(grade|score|average)[^.]{0,25}\b(drop|fall|go down)|\bdrop (to|in|of)\b|penal|lose|loss|cost|subtract|minus|decreas|\d (points?|pts) per absence/i.test(s) && !(p && new RegExp(`${p[1]}\\s?% of (the |all )?(sched|class|meet|total)`, "i").test(s))) {
         // A cut to the participation grade is only worth that slice of the final grade.
         const part = !inPoints && /participation|attendance (grade|score)/i.test(s) && !/(final|course|overall|semester) (letter )?grade/i.test(s);
         const slice = part ? lines.map((l) => (/participation|attendance/i.test(l) && l.length < 75 ? l.match(/(\d{1,2})\s?%/) : null)).find(Boolean) : null;
@@ -102,7 +121,7 @@ export function readSyllabus(text, term, fallback = "Class") {
   // No number to use, so show the student the closest thing the syllabus says.
   if (absence.free == null) {
     const say = sentences.filter((s) => /absen|attend/i.test(s) && s.length > 25 && s.length < 400 && !/religio|federal|title iv|financial aid|beg[iu]n attend|accommodat|disabilit|pregnan|office hours|assault|conference|\bexam|quiz/i.test(s));
-    const points = (s) => (/absence/i.test(s) ? 2 : 0) + (/\d|one|two|three|four|five|six/i.test(s) ? 2 : 0) + (/required|mandatory|taken|expected|affect|excessive|dropped|recorded/i.test(s) ? 2 : 0) + (/grade|points/i.test(s) ? 1 : 0);
+    const points = (s) => (/absence/i.test(s) ? 2 : 0) + (/\d|one|two|three|four|five|six/i.test(s) ? 2 : 0) + (/required|mandatory|taken|expected|affect|excessive|dropped|recorded|essential|important|crucial|encouraged|recommended/i.test(s) ? 2 : 0) + (/grade|points/i.test(s) ? 1 : 0);
     const best = say.sort((a, b) => points(b) - points(a))[0];
     if (best && points(best) > 1) found.vague = best;
   }
@@ -180,6 +199,24 @@ export function readSyllabus(text, term, fallback = "Class") {
   }
   events.sort((a, b) => (a.date < b.date ? -1 : 1));
   for (const e of events) delete e.range;
+  // Rules that need the number of classes in the term. Days off are known by now.
+  let total2 = 0;
+  for (let d = term.start; met.days.length && d <= term.end; d = addDays(d, 1)) if (met.days.includes(weekday(d)) && !off.has(d)) total2++;
+  if (total2) {
+    const part = (p) => Math.floor((p * total2) / 100 + 1e-9);
+    if (absence.free == null && (share.free ?? share.attend) != null) { absence.free = part(share.free ?? 100 - share.attend); found.absence ??= share.freeFrom ?? share.attendFrom; }
+    if (absence.failAt == null && share.fail != null) { absence.failAt = share.failAt ? Math.ceil((share.fail * total2) / 100) : part(share.fail) + 1; found.fail ??= share.failFrom; }
+    if (absence.failAt == null && share.failUnder != null) { absence.failAt = part(100 - share.failUnder) + 1; found.fail ??= share.failUnderFrom; }
+    // Points earned by showing up, with nothing free: each class is worth an even slice. It's an estimate, so the app still says to ask.
+    const perClass = absence.free == null && absence.penalty == null && sentences.find((x) => x.length < 400 && !/exam|excused by|religio/i.test(x) && (/(attendance|participation)[^.]{0,60}\b(every|each) (class|day|lecture|session|meeting)|(attendance|participation) points can only be earned|(absent|miss(ed|ing)?)[^.]{0,60}(will|do|can) ?not (earn|receive|get)[^.]{0,30}(participation|attendance|points)|every absence[^.]{0,60}(grade|score) will drop/i.test(x)));
+    if (perClass) {
+      const row = table.find((l) => /\b(attendance|participation|roll call)\b/i.test(l) && l.length < 75 && /\d\s?%/.test(l) && (l.match(/%/g).length === 1));
+      const pts = !row && total ? sentences.concat(lines).map((l) => l.match(/\b(?:attendance|participation)\b[^.\d]{0,30}\(?(\d{2,3})(?: points| pts|\))/i)).find(Boolean) : null;
+      const worth = row ? +row.match(/(\d{1,2}(?:\.\d+)?)\s?%/)?.[1] : pts ? (+pts[1] / total) * 100 : null;
+      if (worth && worth <= 40) { absence.free = 0; absence.penalty = Math.round((worth / total2) * 10) / 10 || 0.1; absence.about = true; found.absence ??= perClass; delete found.vague; }
+    }
+  }
+  if (absence.free != null) delete found.vague;
   // An old syllabus would otherwise have its dates read as this year's.
   const years = [...clean.slice(0, 4000).matchAll(/\b(?:spring|fall|summer|winter|autumn)\s*(20\d\d)\b|\b(20\d\d)\s*(?:spring|fall|summer|winter|autumn)\b/gi)].map((m) => m[1] ?? m[2]);
   const oldYear = years.length && !years.includes(term.start.slice(0, 4)) ? years[0] : null;

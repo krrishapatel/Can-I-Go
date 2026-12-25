@@ -2,8 +2,8 @@
 /**
  * @typedef {{date:string,name:string,weight:number|null,end?:string,group?:string,makeup?:"yes"|"no"|"ask"}} Event  weight: percent of the final grade. end: the last day it could be, when the syllabus only gives a range
  * @typedef {{free:number|null,used:number,penalty:number|null,failAt:number|null}} Absence
- *   free: absences with no penalty (null = the syllabus doesn't say). penalty: grade points per extra one. failAt: this many absences fails the class.
- * @typedef {{name:string,days:number[],off:string[],absence:Absence,events:Event[],drops:Record<string,number>}} Course  days: 0 = Sunday
+ *   free: absences with no penalty (null = the syllabus doesn't say). penalty: grade points per extra one. failAt: this many absences fails the class. about: the penalty is an estimate from points for showing up.
+ * @typedef {{name:string,days:number[],off:string[],absence:Absence,events:Event[],drops:Record<string,number>,dues?:{date:string,name:string}[]}} Course  days: 0 = Sunday
  * @typedef {{start:string,end:string}} Term
  */
 export const addDays = (d, n) => new Date(Date.parse(d + "T00:00Z") + n * 864e5).toISOString().slice(0, 10);
@@ -36,6 +36,7 @@ export function costOf(course, days, term) {
       if (freeUsed) reasons.push(a.free >= 99 ? `Miss ${plural(missed, "class")}; attendance isn't graded` : freeUsed === a.free - a.used ? `Uses ${freeUsed === 1 ? "your last free absence" : `all ${freeUsed} free absences you have left`}` : `Uses ${freeUsed} of the ${a.free - a.used} free absences you have left`);
       if (extra) {
         if (a.penalty == null) { asks.push("the penalty for extra absences"); reasons.push(`${plural(extra, "absence")} over the limit`); }
+        else if (a.about) { high += extra * a.penalty; asks.push("how absences count"); reasons.push(`Miss ${plural(extra, "class")}; you get points for showing up, about ${round(extra * a.penalty)} in all`); }
         else { low += extra * a.penalty; high += extra * a.penalty; reasons.push(`${plural(extra, "absence")} over the limit: −${round(extra * a.penalty)} points`); }
       }
     }
@@ -54,6 +55,8 @@ export function costOf(course, days, term) {
     if (e.makeup === "no") { low += e.weight; reasons.push(`${e.name} can't be made up: −${round(e.weight)} points`); }
     else { asks.push(`a make-up for ${e.name}`); reasons.push(`${e.name} is worth ${round(e.weight)} points`); }
   }
+  const due = (course.dues ?? []).filter((x) => days.includes(x.date)); // work you can hand in from anywhere, so it's only a heads-up
+  if (due.length) reasons.push(`Due while you're away: ${due.slice(0, 2).map((x) => x.name).join(", ")}${due.length > 2 ? ` and ${due.length - 2} more` : ""}`);
   low = round(low); high = round(high);
   const level = fail || high >= BIG ? 3 : low > 0 || high > 0 ? 2 : asks.length ? 1 : 0;
   return { course: course.name, missed, freeUsed, low, high, fail, level, reasons, asks };
