@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can I Go? Find the days you can leave without hurting your grades</title>
+<meta name="description" content="Add your syllabi and see the best days to leave campus, for you or your whole friend group.">
+<meta name="theme-color" content="#ffc917">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/overpass-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero" id="drop">
+  <div class="wrap">
+    <svg class="big" viewBox="0 0 100 100" aria-hidden="true"><path d="M10 90 86 14M34 12h54v54" fill="none" stroke="#14161a" stroke-width="17"/></svg>
+    <div class="sign"><svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><rect width="40" height="40" rx="5"/><path d="M12 28 27 13M15 13h12v12" fill="none" stroke="#ffc917" stroke-width="4.5"/></svg><b>Can I Go?</b></div>
+    <h1>Leave campus without wrecking your grades.</h1>
+    <p class="lead">Drop in your syllabi. We'll check every date against every class and find the days you can disappear.</p>
+    <div class="row">
+      <label class="button">Add syllabi<input id="files" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain" multiple></label>
+      <button id="paste" type="button" class="plain">Paste text</button>
+      <button id="sample" type="button" class="plain">Try sample classes</button>
+    </div>
+    <p class="private">PDFs are read on your device and never uploaded.</p>
+    <div id="pasteBox" hidden>
+      <label for="pasted">Syllabus text</label>
+      <textarea id="pasted" rows="6"></textarea>
+      <button id="readPaste" type="button">Read it</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <form class="search" id="search" aria-label="Your trip">
+      <label>Days away<input id="length" type="number" min="1" max="14" inputmode="numeric"></label>
+      <label>Leave after<input id="from" type="date"></label>
+      <label>Back by<input id="to" type="date"></label>
+      <label class="check"><input id="weekend" type="checkbox"><span>Include a full weekend</span></label>
+    </form>
+    <div id="invite" class="invite" hidden></div>
+    <p id="status" role="status"></p>
+    <div id="courses"></div>
+
+    <section class="departures">
+      <div id="ticket" class="ticket" hidden></div>
+      <div class="board"><div class="boardHead"><b>Departures</b><span id="boardNote">Waiting for classes</span></div><div id="rows" role="table" aria-label="Your classes for this trip"></div></div>
+    </section>
+
+    <div id="result" hidden>
+      <section>
+        <h2>Other good dates</h2>
+        <div id="others"></div>
+      </section>
+      <section>
+        <h2>Every day you could leave</h2>
+        <p class="key"><span class="l0"><i></i>Clear</span><span class="l1"><i></i>Ask first</span><span class="l2"><i></i>Costs you</span><span class="l3"><i></i>Don't</span><span class="brk"><i></i>Break</span></p>
+        <div id="calendar"></div>
+        <details class="term"><summary>Change semester dates</summary><div class="fields">
+          <label>First day of classes<input id="termStart" type="date"></label>
+          <label>Last day of classes<input id="termEnd" type="date"></label></div></details>
+      </section>
+    </div>
+  </div>
+
+  <section id="group" class="band" hidden>
+    <div class="wrap split">
+      <div>
+        <h2>Bring your friends</h2>
+        <p>Send one link to the group chat. Everyone adds their own classes and sends it back, and the best dates for all of you show up here.</p>
+        <p>Friends see your first name and a color for each date. Never your classes or grades.</p>
+        <div class="row"><input id="me" maxlength="24" placeholder="First name" aria-label="First name"><button id="share" type="button">Copy group link</button></div>
+        <p id="shared" role="status"></p>
+      </div>
+      <div id="groupResult"></div>
+    </div>
+  </section>
+
+  <section id="mail" class="wrap" hidden>
+    <h2>Tell your professors</h2>
+    <div class="mail">
+      <div>
+        <div id="tabs" role="tablist" aria-label="Class"></div>
+        <label for="reason">Why you're away, if you want to say</label>
+        <input id="reason" maxlength="120" placeholder="a family event">
+      </div>
+      <div id="emails"></div>
+    </div>
+  </section>
+  <footer class="wrap">This is an estimate from what your syllabi say. Your professor has the final word.</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

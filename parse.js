@@ -1,0 +1,161 @@
+// Reads the parts of a syllabus that matter when you're away. It only reports what it can point to in the text,
+// and every finding keeps the sentence it came from so the student can check it.
+import { addDays, weekday } from "./engine.js";
+const NUM = { no: 0, zero: 0, one: 1, a: 1, an: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const N = "(\\d{1,2}|no|zero|one|two|three|four|five|six|seven|eight|nine|ten)";
+const num = (s) => (/^\d/.test(s) ? +s : NUM[s.toLowerCase()]);
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const INCLASS = /\b(mid-?terms?|exams?|quiz(?:zes)?|tests?|presentations?|practical|final)\b/i;
+
+const groupOf = (s) => {
+  const t = s.toLowerCase();
+  if (/quiz/.test(t)) return "quiz";
+  if (/final (exam|test)|^final\b(?! (presentation|project|paper|essay|report))/.test(t)) return "final";
+  if (/mid-?term/.test(t)) return "midterm";
+  if (/presentation/.test(t)) return "presentation";
+  if (/exam|test/.test(t)) return "exam";
+  return null;
+};
+
+function datesIn(line, term) {
+  const out = [];
+  const add = (m, d, m2, d2, at, len) => {
+    for (const y of new Set([+term.start.slice(0, 4), +term.end.slice(0, 4)])) {
+      const mk = (mm, dd) => `${y}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      const a = mk(m, d), b = d2 ? mk(m2 ?? m, d2) : a;
+      if (d < 1 || d > 31 || m < 1 || m > 12 || Number.isNaN(Date.parse(a)) || Number.isNaN(Date.parse(b))) continue;
+      if (b >= term.start && a <= addDays(term.end, 21)) { out.push({ from: a, to: b < a ? a : b, at, len }); return; }
+    }
+  };
+  for (const m of line.matchAll(new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:\\s*(?:-|–|—|to|through)\\s*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\\s+)?(?:${MONTH}\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*(?::|am|pm|%)))?`, "gi")))
+    add(MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2], m[3] ? MONTHS.indexOf(m[3].slice(0, 3).toLowerCase()) + 1 : null, m[4] ? +m[4] : null, m.index, m[0].length);
+  if (!out.length) for (const m of line.matchAll(/(?<![\d/.])(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?(?![\d/%])(?:\s*(?:-|–|to)\s*(\d{1,2})\/(\d{1,2})(?![\d/]))?/g))
+    add(+m[1], +m[2], m[3] ? +m[3] : null, m[4] ? +m[4] : null, m.index, m[0].length);
+  return out;
+}
+
+function meetingDays(text) {
+  const words = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  const all = text.split("\n").slice(0, 80);
+  const lines = all.filter((l, i) => !/(office|student|drop-?in|help) hours?|\bOH\b/i.test(l + " " + (i && /hours?:?\s*$/i.test(all[i - 1]) ? all[i - 1] : "")));
+  // Lines that say "class" or "lecture" beat lines that only have a day and a time.
+  for (const line of [...lines.filter((l) => /\b(meets?|meeting|lectures?|class)\b/i.test(l)), ...lines]) {
+    const time = /\d{1,2}(:\d\d)?\s*(am|pm|a\.m|p\.m|-|–)/i.test(line) || /\b(meets?|lectures?|class(es)?( time)?|when|time|schedule)\b/i.test(line);
+    if (!time) continue;
+    const code = line.match(/\b(MWF|MTWRF|MTWThF|TTh|TuTh|TueThu|TR|MW|WF|MF)\b/);
+    if (code) return { days: { MWF: [1, 3, 5], MTWRF: [1, 2, 3, 4, 5], MTWThF: [1, 2, 3, 4, 5], TTh: [2, 4], TuTh: [2, 4], TueThu: [2, 4], TR: [2, 4], MW: [1, 3], WF: [3, 5], MF: [1, 5] }[code[1]], from: line.trim() };
+    const found = words.flatMap((w, i) => (new RegExp(`\\b(${w}s?|${w.slice(0, 3)}${i === 2 ? "|tues" : i === 4 ? "|thur|thurs" : ""})\\b`, "i").test(line) ? [i] : []));
+    if (found.length && !datesIn(line, { start: "2026-01-01", end: "2027-12-31" }).length) return { days: found, from: line.trim() };
+  }
+  return { days: [], from: "" };
+}
+
+/** @returns the course plus `found`: the sentence behind each rule */
+export function readSyllabus(text, term, fallback = "Class") {
+  const clean = text.replace(/\r/g, "").replace(/[ \t\u00a0]+/g, " ").replace(/’/g, "'");
+  const lines = clean.split("\n").map((l) => l.trim()).filter(Boolean);
+  const sentences = clean.replace(/([a-z,;])\n(?=[a-z(])/gi, "$1 ").split(/(?<=[.!?])\s+|\n/).map((s) => s.trim()).filter(Boolean);
+  const found = {};
+  // The course code is the one the syllabus repeats most. Lines about places and times are skipped, so rooms don't win.
+  const codes = new Map(), notCode = /^(ROOM|HALL|BLDG|PHONE|FALL|SPRING|SUMMER|WINTER|USC|CRN|FAX|ZIP|SUITE|MAY|JUNE|JULY|UNIT|EXAM|QUIZ|WEEK|PAGE)$/;
+  lines.slice(0, 200).forEach((l, i) => {
+    if (/\b(room|hall|office|building|location|prereq\w*)\b|\d\s?(am|pm)\b|\d:\d\d/i.test(l)) return;
+    for (const m of l.matchAll(/\b([A-Z]{2,5})[ -]?(\d{3,5}[A-Z]?)\b/g)) if (!notCode.test(m[1]) && l.slice(Math.max(0, m.index - 2), m.index) !== ", ") { const k = `${m[1]} ${m[2]}`; codes.set(k, (codes.get(k) ?? 0) + (i < 6 ? 5 : 1)); }
+  });
+  const five = (k) => /\d{5}/.test(k); // five digits is more often a zip code than a course
+  const name = [...codes].filter(([k, n]) => !five(k) || n > 6).sort((a, b) => five(a[0]) - five(b[0]) || b[1] - a[1])[0]?.[0] ?? (lines[0]?.slice(0, 40) || fallback);
+  const met = meetingDays(clean);
+  if (met.from) found.days = met.from;
+
+  // Absences
+  const absence = { free: null, used: 0, penalty: null, failAt: null };
+  const bigTotal = /\b([2-9]\d\d|1,?\d{3}) (total )?points|total[^.\n]{0,20}\b([2-9]\d\d|1,?\d{3})\b/i.test(clean); // "10 points" isn't 10% here
+  const letter = (s) => (/(third|1\/3) of a (letter )?grade|(third|1\/3) (letter )?grade|partial (letter )?grade/i.test(s) ? 3.3 : /half (a |of a )?(letter )?grade/i.test(s) ? 5 : /(full|one|a|whole) letter grade/i.test(s) ? 10 : null);
+  for (const s of sentences) {
+    if (/(attendance|lectures?) (is|are|will)( be)? (not (graded|required|mandatory|taken)|optional)/i.test(s)) { absence.free ??= 99; found.absence ??= s; }
+    if (!/absen|\bmiss(ed|ing)?\b/i.test(s) || /\b(exam|midterm|quiz)/i.test(s)) continue;
+    let m;
+    if ((m = s.match(new RegExp(`(?:more than|exceed(?:s|ing)?|over|after) ${N} (?:unexcused |total )?(?:absences|classes|class meetings|sessions)`, "i"))) && /\bfail|\bF\b|withdraw/.test(s)) { absence.failAt ??= num(m[1]) + 1; found.fail ??= s; }
+    else if ((m = s.match(new RegExp(`${N} or more (?:unexcused )?(?:absences|classes)`, "i"))) && /\bfail|\bF\b|withdraw/.test(s)) { absence.failAt ??= num(m[1]); found.fail ??= s; }
+    else if ((m = s.match(new RegExp(`(?:allowed|permitted|may (?:miss|have)|can miss|up to|first|have|get|more than|beyond|after|exceed(?:s|ing)?) (?:up to |a maximum of |the first |your )?${N} (?:\\w+ ){0,2}(?:absences?|class(?:es)?(?: meetings| sessions)?|sessions|lectures)`, "i")))) { absence.free ??= num(m[1]); found.absence ??= s; }
+    else if ((m = s.match(new RegExp(`\\b${N} (?:free|permitted|allowed|penalty-free) absences|\\b${N} absences (?:will be|are) (?:excused|allowed|permitted|free)`, "i")))) { absence.free ??= num(m[1] ?? m[2]); found.absence ??= s; }
+    else if (/first (unexcused )?absence\b.*(excused|free|no penalty|without penalty|not affect|won't affect)/i.test(s)) { absence.free ??= 1; found.absence ??= s; }
+    if (/absen/i.test(s) && /(each|every|any|per|additional|subsequent|further|beyond|after|more than)/i.test(s)) {
+      const p = s.match(bigTotal ? /(\d{1,2}(?:\.\d+)?)\s?(?:%|percent)/i : /(\d{1,2}(?:\.\d+)?)[\s-]?(?:%|percent|points?)/i), pts = p ? +p[1] : letter(s);
+      if (pts && pts <= 15 && absence.penalty == null && /lower|deduct|reduc|drop(s|ped)? (your|the)|penal|lose|loss|cost|subtract|minus|decreas/i.test(s) && !(p && new RegExp(`${p[1]}\\s?% of (the |all )?(sched|class|meet|total)`, "i").test(s))) {
+        // A cut to the participation grade is only worth that slice of the final grade.
+        const part = /participation|attendance (grade|score)/i.test(s) && !/(final|course|overall|semester) (letter )?grade/i.test(s);
+        const slice = part ? lines.map((l) => (/participation|attendance/i.test(l) && l.length < 75 ? l.match(/(\d{1,2})\s?%/) : null)).find(Boolean) : null;
+        if (!part || slice) { absence.penalty = part ? Math.round(pts * slice[1]) / 100 : pts; found.penalty = s; }
+      }
+    }
+  }
+
+  // Weights. "15% each" and "Exam 1: 15%" give the weight of one; "6 quizzes 30%" is shared between them.
+  const weights = {}, drops = {};
+  const table = lines.filter((l) => /\d\s?%/.test(l) && l.length < 160 && !/absen|late|penalt|curve|above|below|refund|\bif\b|at least|better|[≥≤<>]/i.test(l));
+  for (const short of [true, false]) for (const l of table.filter((l) => l.length < 75 === short)) {
+    const g = groupOf(l), p = [...l.matchAll(/(\d{1,3}(?:\.\d+)?)\s?%/g)].map((m) => +m[1]);
+    if (!g || !p.length || p.length > 2 || p[0] > 100 || weights[g]?.short === !short) continue;
+    const count = l.match(new RegExp(`\\b${N} (?:\\w+[- ])?(?:mid-?terms?|exams|quizzes|tests|presentations)\\b`, "i"));
+    const one = /\beach\b/i.test(l), numbered = /(mid-?term|exam|quiz|test|presentation)\s*#?\s?(\d|I{1,3}\b)/i.test(l);
+    if (weights[g]) { if (numbered) weights[g].list.push(p[0]); continue; }
+    if (p.length === 2 && !one) continue;
+    weights[g] = { short, each: one || numbered, list: [p[0]], count: count ? num(count[1]) : null };
+  }
+  for (const s of sentences) {
+    const m = s.match(/\b(lowest|worst|best)\b/i), g = m && /drop|not count|exclude|remove/i.test(s) ? groupOf(s) : null;
+    if (!g || /not be dropped|no \w+ (grades?|scores?)? ?will be dropped/i.test(s)) continue;
+    const n = s.match(new RegExp(`\\b${N} (?:of your |of the )?(?:\\w+ )?(?:lowest|worst|quizzes with)|(?:lowest|worst) ${N}\\b`, "i"));
+    if (drops[g] == null) { drops[g] = n ? num(n[1] ?? n[2]) : 1; found.drops ??= s; }
+  }
+
+  // In-class events with dates, and days with no class
+  const talk = sentences.filter((s) => /make[- ]?ups?/i.test(s) && /exam|quiz|test|mid-?term|final/i.test(s) && !/participation|homework|assignment|\bif you\b/i.test(s) && s.length < 260);
+  const noMakeup = talk.find((s) => /\b(no|not|cannot|can't|never)\b[^.]{0,50}\bmake[- ]?\s?ups?\b|make[- ]?\s?ups?[^.]{0,40}\b(not|no)\b/i.test(s) && !/(unless|except|without|after)/i.test(s));
+  const okMakeup = talk.find((s) => s !== noMakeup && /make[- ]?\s?ups?[^.]{0,50}\b(available|offered|arranged|allowed|scheduled)\b/i.test(s) && !/\b(no|not|never)\b/i.test(s));
+  if (noMakeup || okMakeup) found.makeup = noMakeup ?? okMakeup;
+  // A sentence about quizzes only settles quizzes; one about exams only settles exams.
+  const covers = (s, g) => { const q = /quiz/i.test(s), x = /exam|test|midterm|final/i.test(s); return q === x || (g === "quiz" ? q : x); };
+  const makeupFor = (g) => (noMakeup && covers(noMakeup, g) ? "no" : okMakeup && covers(okMakeup, g) ? "yes" : "ask");
+  const events = [], off = new Set();
+  for (const l of lines) {
+    const ds = datesIn(l, term);
+    if (!ds.length || l.length > 260) continue;
+    if (/\bno (class|lecture|recitation)|\b(break|recess|holiday|thanksgiving)\b|class cancell?ed/i.test(l) && !/after (the )?break|before (the )?break/i.test(l)) {
+      for (const d of ds.slice(0, 1)) for (let x = d.from, i = 0; x <= d.to && i < 20; x = addDays(x, 1), i++) off.add(x);
+      continue;
+    }
+    if (!INCLASS.test(l) || /\breview (for|session)|(exam|quiz|test|mid-?term|final)s? ?\d? reviews?\b|\bbefore (the )?(exam|mid-?term|final)|prep(are)? for|\bdue\b|take-?home|study for|last day|deadline|grad(es?|ing) (period|due)|week of|make[- ]?up|release/i.test(l)) continue;
+    ds.forEach((d, i) => {
+      // A line can list several dates, so the name comes from the text around this one.
+      const before = l.slice(i ? ds[i - 1].at + ds[i - 1].len : 0, d.at), after = l.slice(d.at + d.len, ds[i + 1]?.at ?? l.length);
+      const near = [after, before].find((t) => INCLASS.test(t)) ?? l;
+      const label = near.match(/\b((?:mid-?term|final|unit|in-class|oral|group)?\s*(?:exam|mid-?term|quiz|test|presentation|practical|final)s?\s*(?:#?\s?\d{1,2}|I{1,3}\b)?)/i)?.[1].trim() ?? "Exam";
+      const g = groupOf(label) ?? "exam";
+      if (events.some((e) => e.date === d.from && e.group === g)) return;
+      events.push({ date: d.from, name: label[0].toUpperCase() + label.slice(1), group: g, weight: null, makeup: makeupFor(g), range: d.from !== d.to, from: l });
+    });
+  }
+  // A course has one final, so keep the last date given for it. "Finals week" lines usually come first.
+  const finals = events.filter((e) => e.group === "final").sort((x, y) => y.range - x.range || (x.date < y.date ? -1 : 1));
+  for (const e of finals.slice(0, -1)) events.splice(events.indexOf(e), 1);
+  // The same numbered exam on two dates is usually a review day first, so keep the later one.
+  for (const e of [...events]) if (/\d$/.test(e.name) && events.some((x) => x !== e && x.name.toLowerCase() === e.name.toLowerCase() && x.date > e.date)) events.splice(events.indexOf(e), 1);
+  // "Exams" and "midterms" are often used for the same thing.
+  for (const g of new Set(events.map((e) => e.group))) {
+    const mine = events.filter((e) => e.group === g);
+    const other = { midterm: "exam", exam: "midterm" }[g], k = weights[other] && (!weights[g] || (weights[other].short && !weights[g].short)) ? other : g, w = weights[k];
+    if (!w) continue;
+    const one = w.each ? w.list.reduce((n, x) => n + x, 0) / w.list.length : w.list[0] / Math.max(1, (w.count ?? mine.length) - (drops[k] ?? 0));
+    for (const e of mine) e.weight = Math.round(one * 10) / 10;
+  }
+  events.sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const e of events) delete e.range;
+  // An old syllabus would otherwise have its dates read as this year's.
+  const years = [...clean.slice(0, 4000).matchAll(/\b(?:spring|fall|summer|winter|autumn)\s*(20\d\d)\b|\b(20\d\d)\s*(?:spring|fall|summer|winter|autumn)\b/gi)].map((m) => m[1] ?? m[2]);
+  const oldYear = years.length && !years.includes(term.start.slice(0, 4)) ? years[0] : null;
+  return { name, oldYear, days: met.days, off: [...off].sort(), absence, events, drops, found };
+}
+export { weekday };
